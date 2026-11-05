@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Action Tracker</title>
+<link rel="icon" href="icons/icon32.png">
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><img src="icons/icon48.png" alt=""><div><h1>Action Tracker</h1><div class="sub">Clicks that actually did something, on the sites you track</div></div></div>
+    <span class="sub" id="updatedAt" aria-live="polite"></span>
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+      <button role="tab" data-tab="events" aria-selected="false">Event log</button>
+      <button role="tab" data-tab="settings" aria-selected="false">Settings</button>
+    </nav>
+  </header>
+
+  <div class="filters" id="filters">
+    <div class="seg" id="range" role="group" aria-label="Date range">
+      <button data-days="1" class="sel">Today</button>
+      <button data-days="7">7 days</button>
+      <button data-days="30">30 days</button>
+      <button data-days="90">90 days</button>
+      <button data-days="365">1 year</button>
+    </div>
+    <div class="daypick" id="daypick" role="group" aria-label="Custom dates">
+      <button class="dp-arrow" id="dayPrev" title="Previous day" aria-label="Previous day">&#x2039;</button>
+      <input type="date" id="dayFrom" aria-label="From date" title="From">
+      <span class="dp-to">to</span>
+      <input type="date" id="dayTo" aria-label="To date" title="To">
+      <button class="dp-arrow" id="dayNext" title="Next day" aria-label="Next day">&#x203a;</button>
+    </div>
+    <div class="seg" id="source" role="group" aria-label="Whose activity">
+      <button data-src="you" class="sel">You</button>
+      <button data-src="checker">Checker</button>
+      <button data-src="both">Both</button>
+    </div>
+    <details class="multisel" id="areaPicker">
+      <summary id="areaSummary">All areas</summary>
+      <div class="menu" id="areaMenu" role="group" aria-label="Areas to combine"></div>
+    </details>
+    <select id="siteFilter" aria-label="Site"><option value="">All sites</option></select>
+    <button class="btn" id="syncCheckerTop" hidden>Sync checker</button>
+    <span class="spacer"></span>
+    <button class="btn" id="refreshBtn" title="Get the latest activity, including new checker activity"><span class="ic" aria-hidden="true">&#x21bb;</span> Refresh</button>
+    <button class="btn" id="exportCsv">Export CSV</button>
+  </div>
+
+  <!-- OVERVIEW -->
+  <section id="tab-overview" class="tabpanel">
+    <div class="kpis" id="kpis"></div>
+
+    <div class="card chart-card">
+      <div class="card-head"><div><h2>Areas</h2><div class="sub">B2B, POS and the rest of Sync, side by side. Tick one or more areas to combine them; the whole dashboard follows.</div></div></div>
+      <div id="areas" class="areas"></div>
+    </div>
+
+    <div class="card chart-card">
+      <div class="card-head">
+        <div><h2 id="dailyTitle">Actions per day</h2><div class="sub">Each click counted once, by what it did</div></div>
+        <div class="legend" id="dailyLegend"></div>
+        <button class="btn small" id="toggleTable" aria-pressed="false">Table view</button>
+      </div>
+      <div id="dailyChart" class="chart"></div>
+      <div id="dailyTable" class="tablewrap" hidden></div>
+    </div>
+
+    <div class="card chart-card">
+      <div class="card-head">
+        <div><h2 id="timeTitle">Time on app per day</h2><div class="sub">Counted like Pendo: a minute counts when you click, focus a field, change a value, submit or load a page in it. Idle time and background tabs don't count.</div></div>
+      </div>
+      <div id="timeChart" class="chart"></div>
+    </div>
+
+    <div class="grid2">
+      <div class="card chart-card">
+        <div class="card-head"><div><h2>When you work</h2><div class="sub">Actions by weekday and hour</div></div></div>
+        <div id="heatmap" class="chart"></div>
+        <div class="scale" id="heatScale"></div>
+        <div class="heatstats" id="heatStats"></div>
+      </div>
+      <div class="card chart-card">
+        <div class="card-head"><div><h2>Top pages</h2><div class="sub">Where your actions happen, and time spent on each</div></div></div>
+        <div id="topPages" class="ranklist"></div>
+      </div>
+    </div>
+
+    <div class="card chart-card">
+      <div class="card-head"><div><h2>Top actions</h2><div class="sub">Grouped by the button or link you clicked</div></div></div>
+      <div id="topActions" class="tablewrap"></div>
+    </div>
+
+    <div class="card chart-card">
+      <div class="card-head"><div><h2>What your clicks triggered</h2><div class="sub">The server call behind each action, busiest first</div></div></div>
+      <div id="topRequests" class="ranklist"></div>
+    </div>
+  </section>
+
+  <!-- EVENTS -->
+  <section id="tab-events" class="tabpanel" hidden>
+    <div class="card chart-card">
+      <div class="card-head">
+        <input type="search" id="search" placeholder="Search actions, pages, requests" aria-label="Search">
+        <div class="chips" id="outcomeChips"></div>
+      </div>
+      <div class="sub" id="eventCount" style="margin:0 0 8px"></div>
+      <div id="eventTable" class="tablewrap"></div>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="tab-settings" class="tabpanel" hidden>
+    <div class="card settings">
+      <h2>Tracked sites</h2>
+      <p class="sub">Only these sites are ever watched. Use <code>*.example.com</code> to include every subdomain.</p>
+      <div id="siteList" class="sitelist"></div>
+      <form id="addSite" class="row">
+        <input id="newSite" placeholder="app.example.com" aria-label="Site to track" autocomplete="off">
+        <button class="btn primary" type="submit">Add site</button>
+      </form>
+      <div class="sub err" id="siteErr"></div>
+    </div>
+
+    <div class="card settings">
+      <h2>What counts as an action</h2>
+      <div class="setting">
+        <div><b>Watch window</b><div class="sub">How long after a click to look for a result. Raise it for slow apps.</div></div>
+        <div class="row"><input type="range" id="windowMs" min="500" max="4000" step="250"><span class="num" id="windowVal"></span></div>
+      </div>
+      <div class="setting">
+        <div><b>Count UI only changes</b><div class="sub">Opening menus, switching tabs, expanding panels. Off counts only server calls and navigation.</div></div>
+        <label class="switch"><input type="checkbox" id="countUi"><span></span></label>
+      </div>
+      <div class="setting">
+        <div><b>Mask numbers in labels</b><div class="sub">"Order 48213" is stored as "Order #". Keeps records private and groups similar clicks.</div></div>
+        <label class="switch"><input type="checkbox" id="maskNumbers"><span></span></label>
+      </div>
+      <div class="setting col">
+        <div><b>Ignore these requests</b><div class="sub">One per line. Any request URL containing this text never counts (useful for background polling).</div></div>
+        <textarea id="ignore" rows="3" placeholder="/api/notifications/poll"></textarea>
+      </div>
+      <div class="setting col">
+        <div><b>Page areas</b><div class="sub">One per line as <code>Name: text in the link</code>. Checked top to bottom; a page goes in the first area that matches, and anything else is Other. Put more specific areas (like B2B) above broader ones (like Sync).</div></div>
+        <textarea id="areasCfg" rows="4" placeholder="B2B: /b2b"></textarea>
+      </div>
+      <div class="setting">
+        <div><b>Default date range</b><div class="sub">What the dashboard shows when you open it.</div></div>
+        <select id="defaultRange">
+          <option value="1">Today</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option>
+        </select>
+      </div>
+      <div class="setting">
+        <div><b>Keep data for</b></div>
+        <select id="retention">
+          <option value="30">30 days</option><option value="90">90 days</option><option value="180">180 days</option><option value="365">1 year</option><option value="730">2 years</option>
+        </select>
+      </div>
+      <div class="row end"><span class="sub" id="saved"></span><button class="btn primary" id="saveSettings">Save settings</button></div>
+    </div>
+
+    <div class="card settings">
+      <h2>Checker activity</h2>
+      <p class="sub">The Automatiq checker saves its clicks and time on app to <code>Documents/action-tracker-data/checker-activity.jsonl</code>. Connect that file once and the dashboard shows it under <b>Checker</b>, separate from your own activity.</p>
+      <div class="row wrapping">
+        <button class="btn primary" id="connectChecker">Connect checker file</button>
+        <button class="btn" id="syncChecker">Sync now</button>
+        <span class="sub" id="checkerStatus"></span>
+      </div>
+    </div>
+
+    <div class="card settings">
+      <h2>Your data</h2>
+      <p class="sub">Everything is stored in this browser only. Nothing is sent anywhere. Typed text is never recorded.</p>
+      <div class="row wrapping">
+        <button class="btn" id="exportAllCsv">Export all as CSV</button>
+        <button class="btn" id="exportTimeCsv">Export time on app (CSV)</button>
+        <button class="btn" id="exportJson">Export backup (JSON)</button>
+        <label class="btn">Import backup<input type="file" id="importJson" accept="application/json" hidden></label>
+        <span class="spacer"></span>
+        <button class="btn danger" id="clearData">Delete all data</button>
+      </div>
+      <div class="sub" id="storageInfo" style="margin-top:10px"></div>
+    </div>
+  </section>
+</div>
+<div class="tooltip" id="tip" role="status"></div>
+<script src="shared.js"></script>
+<script src="dashboard.js"></script>
+</body>
+</html>

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Action Tracker</title>
+<link rel="stylesheet" href="ui.css">
+<style>
+  body { width: 360px; padding: 14px; }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  header img { width: 24px; height: 24px; }
+  header .title { font-weight: 650; font-size: 15px; flex: 1; }
+  header label { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-2); }
+  .card { padding: 12px 14px; margin-bottom: 10px; }
+  .site { display: flex; align-items: center; gap: 10px; }
+  .site .host { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .site .meta { flex: 1; min-width: 0; }
+  .site .meta .pill { margin-top: 4px; }
+  .hero { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 10px; }
+  .hero .big { font-size: 34px; font-weight: 650; letter-spacing: -0.02em; line-height: 1; }
+  .hero .unit { color: var(--ink-2); }
+  .hero .delta { margin-left: auto; font-size: 12px; color: var(--muted); }
+  .kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 12px; }
+  .kpi { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; }
+  .kpi .v { font-weight: 650; font-size: 16px; }
+  .kpi .l { color: var(--muted); font-size: 11px; }
+  .top { list-style: none; padding: 0; margin: 8px 0 0; }
+  .top li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 6px 0; border-top: 1px solid var(--grid); }
+  .top li:first-child { border-top: 0; }
+  .top .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .top .cnt { font-weight: 600; }
+  .top .rowbar { grid-column: 1 / -1; }
+  .foot { display: flex; gap: 8px; }
+  .foot .btn { flex: 1; }
+  .legend { margin-top: 8px; }
+</style>
+</head>
+<body>
+  <header>
+    <img src="icons/icon48.png" alt="">
+    <div class="title">Action Tracker</div>
+    <label title="Pause tracking on all sites">Tracking
+      <span class="switch"><input type="checkbox" id="enabled"><span></span></span>
+    </label>
+  </header>
+
+  <section class="card site">
+    <div class="meta">
+      <div class="host" id="host">…</div>
+      <span class="pill off" id="status"><span class="dot"></span><span id="statusText">Checking</span></span>
+    </div>
+    <button class="btn primary" id="toggleSite" hidden>Track this site</button>
+  </section>
+
+  <section class="card">
+    <h2>Today</h2>
+    <div class="hero">
+      <span class="big num" id="todayCount">0</span><span class="unit">actions</span>
+      <span class="delta" id="todayDelta"></span>
+    </div>
+    <div class="stackbar" id="todayBar" aria-hidden="true"></div>
+    <div class="legend" id="todayLegend"></div>
+    <div class="kpis">
+      <div class="kpi"><div class="v num" id="kTime">0m</div><div class="l" id="kTimeSub">Time on app</div></div>
+      <div class="kpi"><div class="v num" id="kSaves">0</div><div class="l">Saves</div></div>
+      <div class="kpi"><div class="v num" id="kDead">0%</div><div class="l">Dead click rate</div></div>
+      <div class="kpi"><div class="v num" id="kHour">None</div><div class="l">Busiest hour</div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Top actions today</h2>
+    <ul class="top" id="topList"></ul>
+  </section>
+
+  <div class="foot">
+    <button class="btn primary" id="openDash">Open dashboard</button>
+  </div>
+
+  <script src="shared.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
