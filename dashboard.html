@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,6 +7,7 @@
 <link rel="icon" href="icons/icon32.png">
 <link rel="stylesheet" href="ui.css">
 <link rel="stylesheet" href="dashboard.css">
+<link rel="stylesheet" href="glass.css">
 </head>
 <body>
 <div class="wrap">
@@ -165,9 +166,9 @@
 
     <div class="card settings">
       <h2>Checker activity</h2>
-      <p class="sub">The Automatiq checker saves its clicks and time on app to <code>Documents/action-tracker-data/checker-activity.jsonl</code>. Connect that file once and the dashboard shows it under <b>Checker</b>, separate from your own activity.</p>
+      <p class="sub">Your automation script (the checker) saves its clicks and time on app to <code>Documents/action-tracker-data/checker-activity.jsonl</code>. The dashboard reads that file straight from your Mac and shows it under <b>Checker</b>, separate from your own activity. One time: turn on <b>Allow access to file URLs</b> for Action Tracker (chrome://extensions &gt; Action Tracker &gt; Details).</p>
       <div class="row wrapping">
-        <button class="btn primary" id="connectChecker">Connect checker file</button>
+        <button class="btn primary" id="connectChecker">Check file access</button>
         <button class="btn" id="syncChecker">Sync now</button>
         <span class="sub" id="checkerStatus"></span>
       </div>

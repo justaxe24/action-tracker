@@ -13,7 +13,9 @@
       if (document.visibilityState === 'visible') markActive(); // page load counts, like Pendo
       recordView(); // page view (kept separate, never an action)
     });
-    chrome.storage.onChanged.addListener(function (ch) { if (ch.settings && ch.settings.newValue) settings = Object.assign(settings, ch.settings.newValue); });
+    // Settings changes arrive as a message. Listening to storage changes here would hand this page a
+    // copy of every saved batch of clicks (the whole day's list), which made busy pages lag.
+    chrome.runtime.onMessage.addListener(function (msg) { if (msg && msg.type === 'atSettings' && msg.settings) settings = Object.assign(settings, msg.settings); });
   } catch (e) { /* ignore */ }
 
   // Third party telemetry and polling that should never count as "the click did something".
@@ -135,6 +137,45 @@
     if (img) return img.getAttribute('alt') || img.getAttribute('aria-label') || img.getAttribute('title') || '';
     return el.getAttribute('title') || el.getAttribute('data-testid') || el.getAttribute('data-test') || el.getAttribute('name') || el.id || '';
   }
+  // Buttons with only an icon: use the tooltip, then the icon's name (fa-paper-plane -> "Paper plane").
+  function tipOf(el) {
+    const attrs = ['data-tooltip', 'data-tip', 'data-original-title', 'data-bs-original-title', 'data-title', 'aria-description', 'data-label'];
+    for (const n of [el].concat(Array.from(el.querySelectorAll ? el.querySelectorAll('[title],[data-tooltip],[data-original-title],[data-bs-original-title]') : []).slice(0, 4))) {
+      for (const a of attrs) { const v = n.getAttribute && n.getAttribute(a); if (v && v.trim()) return v; }
+      const t = n.getAttribute && n.getAttribute('title'); if (t && t.trim()) return t;
+    }
+    const d = el.getAttribute && el.getAttribute('aria-describedby');
+    if (d) { const t = d.split(/\s+/).map(id => { const n = document.getElementById(id); return n ? n.textContent : ''; }).join(' '); if (t.trim()) return t; }
+    return '';
+  }
+  const ICON_SKIP = /^(fa|fas|far|fal|fad|fab|fa-solid|fa-regular|fa-light|fa-duotone|fa-brands|fa-fw|fa-lg|fa-sm|fa-xs|fa-[0-9]x|bi|icon|icons|svg-inline--fa|material-icons|material-symbols-outlined|glyphicon|mdi|ti|feather|lucide)$/i;
+  function iconOf(el) {
+    const ic = el.querySelector && el.querySelector('svg,i,[class*="icon"],[class*="fa-"],[data-icon]');
+    if (!ic) return '';
+    const di = ic.getAttribute('data-icon'); if (di) return di;
+    const st = ic.querySelector && ic.querySelector('title'); if (st && st.textContent.trim()) return st.textContent;
+    const use = ic.querySelector && ic.querySelector('use'); const href = use && (use.getAttribute('href') || use.getAttribute('xlink:href'));
+    if (href) return href.replace(/^.*#/, '');
+    const lig = (ic.tagName === 'I' || ic.tagName === 'SPAN') && /material/i.test(ic.className) ? ic.textContent : ''; if (lig && lig.trim()) return lig;
+    const cls = (typeof ic.className === 'string' ? ic.className : (ic.getAttribute('class') || '')).split(/\s+/)
+      .filter(c => c && !ICON_SKIP.test(c) && /^(fa-|bi-|icon-|mdi-|ti-|lucide-|glyphicon-)/i.test(c));
+    return cls.length ? cls[0].replace(/^(fa|bi|icon|mdi|ti|lucide|glyphicon)-/i, '') : '';
+  }
+  const pretty = s => { s = String(s || '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim(); return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; };
+  // The pop-up (modal) a click happened in, by its title, so "Update" reads as "Edit order: Update".
+  const MODAL_SEL = '[role=dialog],[role=alertdialog],dialog,.modal,.modal-dialog,.ReactModal__Content,[aria-modal=true]';
+  function modalTitle(m) {
+    let t = m.getAttribute('aria-label') || '';
+    if (!t && m.getAttribute('aria-labelledby')) t = m.getAttribute('aria-labelledby').split(/\s+/).map(id => { const n = document.getElementById(id); return n ? n.textContent : ''; }).join(' ');
+    if (!t.trim()) { const h = m.querySelector('.modal-title,[class*="title" i],h1,h2,h3,h4,h5,header'); t = h ? (h.innerText || h.textContent || '') : ''; }
+    t = clean(t, 50);
+    return t || 'Pop-up';
+  }
+  function modalOf(el) {
+    const m = el.closest && el.closest(MODAL_SEL);
+    return m ? modalTitle(m) : '';
+  }
+  const visibleModals = () => Array.from(document.querySelectorAll(MODAL_SEL)).filter(m => m.getClientRects().length && getComputedStyle(m).visibility !== 'hidden');
   function kindOf(el) {
     const role = el.getAttribute('role');
     if (role) return role;
@@ -150,6 +191,8 @@
     if (!el) el = target && target.nodeType === 1 ? target : (target && target.parentElement);
     if (!el || !el.tagName) return null;
     let label = clean(textOf(el), 80);
+    if (!label) { const tip = tipOf(el); if (tip) label = clean(tip, 80); }
+    if (!label) { const ic = iconOf(el); if (ic) label = clean(pretty(ic) + ' icon', 80); }
     if (!label) {
       const cls = (typeof el.className === 'string' ? el.className : '').split(/\s+/).filter(Boolean).slice(0, 2).join('.');
       label = '<' + el.tagName.toLowerCase() + (cls ? '.' + cls : '') + '>';
@@ -169,6 +212,8 @@
       }
       if (boxLabel && boxLabel.trim()) return { el: el, label: clean('Select ' + boxLabel, 80), kind: 'select', navHref: navHref };
     }
+    const modal = modalOf(el);
+    if (modal) label = clean(modal + ': ' + label, 100);
     return { el: el, label: label, kind: kindOf(el), navHref: navHref };
   }
 
@@ -222,6 +267,7 @@
       id: now + '-' + (++seq) + '-' + Math.random().toString(36).slice(2, 7),
       t: now, h: L().hostname, p: pagePath(), l: info.label, k: info.kind, s: source, r: rage,
       href0: L().href, n: 0, w: 0, x: '', xw: '', dom: 0, nav: false, navHref: info.navHref, c: info.items,
+      modals0: /^</.test(info.label) ? visibleModals() : null,
       mo: null, timer: null
     };
     try {
@@ -259,6 +305,8 @@
     active = null;
     clearTimeout(obs.timer);
     try { obs.mo && obs.mo.disconnect(); } catch (e) { /* ignore */ }
+    // A button with no name that opened a pop-up is named after it: "Open Send Tickets".
+    if (obs.modals0 && !unloading) { try { const opened = visibleModals().filter(m => obs.modals0.indexOf(m) === -1 && !m.closest('[hidden]')); if (opened.length) obs.l = clean('Open ' + modalTitle(opened[opened.length - 1]), 80); } catch (e) { /* ignore */ } }
     send({ type: 'resolve', ev: toEvent(obs, outcomeOf(obs, unloading)) });
   }
   function send(msg) {
@@ -345,7 +393,10 @@
   }
   try {
     new MutationObserver(function (list) {
-      for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1) scanFrames(n);
+      for (const m of list) for (const n of m.addedNodes) {
+        if (n.nodeType !== 1) continue;
+        if (n.tagName === 'IFRAME' || (n.firstElementChild && n.getElementsByTagName('iframe').length)) scanFrames(n); // skip the many updates with no frames in them
+      }
     }).observe(document, { childList: true, subtree: true });
     document.addEventListener('DOMContentLoaded', function () { scanFrames(document.documentElement); });
   } catch (err) { /* ignore */ }

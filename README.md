@@ -2,7 +2,7 @@
 
 Private, Pendo style usage analytics for Chrome. Action Tracker logs the clicks that actually did something on the web apps you choose, measures time on app the same way Pendo does (active minutes), and shows it all in a private dashboard. Nothing leaves your browser.
 
-**Version:** 1.8.1 · **Platform:** Chrome (Manifest V3, Chrome 111+)
+**Version:** 1.9.0 · **Platform:** Chrome (Manifest V3, Chrome 111+)
 
 ## What it does
 
@@ -11,8 +11,9 @@ Private, Pendo style usage analytics for Chrome. Action Tracker logs the clicks 
 - **Pastes and dropdown choices** count as actions, without storing what was pasted or picked.
 - **Page views:** page loads and in-app address changes, page name only.
 - **Areas:** pages grouped into areas by link (for example B2B, POS, Sync), viewable alone or in any combination.
-- **Automation as a source:** an optional Python bridge tracks a Playwright script (the Automatiq checker) as a separate "Checker" source, so manual and automated work can be compared.
+- **Automation as a source:** an optional Python bridge tracks a Playwright automation script as a separate "Checker" source, so manual and automated work can be compared.
 - **Dashboard:** KPIs, actions and time per day or hour, weekday by hour heatmap, top pages, top actions, server calls behind clicks, dead and rage clicks, page views, searchable event log, custom date ranges.
+- **Slate Grey Glass theme:** frosted dark glass dashboard and popup with ice blue bars and highlights, with dark text on selected items for contrast.
 - **Exports:** CSV (events, time on app per minute) and JSON backup and restore.
 
 ## Install
@@ -43,6 +44,7 @@ To update: replace the files, then click reload on the extension card. Data is k
 | `popup.html/.js` | Track this site, pause, today's numbers |
 | `dashboard.html/.css/.js` | Dashboard, event log, settings |
 | `ui.css` | Shared styles |
+| `glass.css` | Slate Grey Glass theme (dashboard and popup) |
 | `README.txt` | Full user guide |
 
 ## Docs

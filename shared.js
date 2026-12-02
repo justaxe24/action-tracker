@@ -47,6 +47,8 @@ var AT = (function () {
     const cur = await getSettings();
     const next = Object.assign(cur, patch);
     await chrome.storage.local.set({ settings: next });
+    // tell the tracked pages (the background passes it on); harmless if nobody is listening
+    try { chrome.runtime.sendMessage({ type: 'settingsChanged' }).catch(function () {}); } catch (e) { /* ignore */ }
     return next;
   }
 

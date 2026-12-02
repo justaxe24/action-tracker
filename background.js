@@ -106,26 +106,39 @@ chrome.permissions.onAdded.addListener(async perms => {
   }
 });
 
+// ---------- settings to the tracked pages ----------
+// Pages get settings by message, not by watching storage (see content.js).
+async function broadcastSettings() {
+  const settings = await AT.getSettings();
+  for (const site of settings.sites) {
+    try {
+      const tabs = await chrome.tabs.query({ url: AT.siteToPattern(site) });
+      for (const t of tabs) chrome.tabs.sendMessage(t.id, { type: 'atSettings', settings }).catch(() => {});
+    } catch (e) { /* ignore */ }
+  }
+}
+
 // ---------- event storage ----------
 function record(ev) {
   if (!ev || !ev.t) return;
   delete ev.href0;
   buffer.push(ev);
-  if (buffer.length >= 25) flush();
-  else if (!flushTimer) flushTimer = setTimeout(flush, 800);
+  if (buffer.length >= 50) flush();
+  else if (!flushTimer) flushTimer = setTimeout(flush, FLUSH_MS);
 }
 
+const FLUSH_MS = 2500; // save in fewer, bigger batches: each save rewrites the day's list
 let viewBuf = [];
 function recordView(x) {
   if (!x || !x.t || !x.h) return;
   viewBuf.push({ t: x.t, h: x.h, p: x.p || '/' });
-  if (!flushTimer) flushTimer = setTimeout(flush, 800);
+  if (!flushTimer) flushTimer = setTimeout(flush, FLUSH_MS);
 }
 
 function recordMinute(x) {
   if (!x || !x.m || !x.h) return;
   minuteBuf.push({ m: x.m, h: x.h, p: x.p || '/' });
-  if (!flushTimer) flushTimer = setTimeout(flush, 800);
+  if (!flushTimer) flushTimer = setTimeout(flush, FLUSH_MS);
 }
 
 function flush() {
@@ -258,6 +271,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sendResponse({ ok: true });
     }).catch(err => sendResponse({ ok: false, error: String(err) }));
     return true;
+  } else if (msg.type === 'settingsChanged') {
+    broadcastSettings();
   } else if (msg.type === 'flush') {
     flush().then(() => sendResponse({ ok: true }));
     return true;

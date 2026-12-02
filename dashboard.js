@@ -134,7 +134,7 @@
   // ---------- data ----------
   async function load() {
     document.body.classList.add('loading');
-    await chrome.runtime.sendMessage({ type: 'flush' }).catch(() => {});
+    await Promise.race([chrome.runtime.sendMessage({ type: 'flush' }).catch(() => {}), new Promise(r => setTimeout(r, 1500))]); // save waiting clicks, but don't hang on it
     const keys = rangeKeys();
     const prevKeys = prevRangeKeys();
     const wantYou = source !== 'checker', wantChk = source !== 'you';
@@ -739,63 +739,152 @@
   async function kvGet(k) { const db = await idb(); return new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); }
   async function kvSet(k, v) { const db = await idb(); return new Promise(res => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = () => res(); tx.onerror = () => res(); }); }
 
-  function checkerStatus(text) { $('checkerStatus').textContent = text; }
+  function checkerStatus(text) {
+    $('checkerStatus').textContent = text;
+    // mirror it on the top Sync checker button while something is happening or went wrong
+    const top = $('syncCheckerTop'), busy = /^Syncing/.test(text), bad = /failed|stopped|Click Sync|did not allow|moved|Not connected/i.test(text);
+    top.textContent = busy ? text.replace('checker activity', 'checker') : bad ? 'Checker: ' + (text.length > 48 ? text.slice(0, 47) + '…' : text) : 'Sync checker';
+    top.title = text;
+    clearTimeout(checkerStatus.t);
+    if (!busy) checkerStatus.t = setTimeout(() => { top.textContent = 'Sync checker'; }, bad ? 15000 : 1500);
+  }
   async function showCheckerStatus() {
     const { checkerSync } = await chrome.storage.local.get('checkerSync');
-    const handle = await kvGet('checkerFile').catch(() => null);
-    if (!handle) return checkerStatus('Not connected yet.');
-    if (!checkerSync) return checkerStatus('Connected to ' + handle.name + '. Click Sync now.');
+    if (!checkerSync || !checkerSync.path) return checkerStatus('Press Sync now to read the checker file.');
     checkerStatus('Last synced ' + new Date(checkerSync.t).toLocaleString() + ' (' + fmt(checkerSync.events) + ' checker clicks, ' + AT.fmtDur(checkerSync.minutes) + ' of active time in the file).');
   }
 
+
   // interactive = started by a click, so Chrome may show its file prompts
-  async function syncChecker(interactive, pickNew) {
+  // One sync at a time. A sync that's still making progress is never cut off (extra presses just
+  // wait for it); one that makes no progress for 30 seconds is reported with the step it stalled on,
+  // and the next press starts fresh.
+  let syncing = null, syncBeat = 0, syncStep = '';
+  function beat(step, msg) { syncBeat = Date.now(); syncStep = step; if (msg) checkerStatus(msg); }
+  function syncChecker(interactive, pickNew) {
+    if (syncing && Date.now() - syncBeat < 30000) return syncing;
+    syncBeat = Date.now(); syncStep = 'starting';
+    let watchdog;
+    const run = new Promise(resolve => {
+      watchdog = setInterval(() => {
+        if (Date.now() - syncBeat < 30000) return;
+        checkerStatus('Checker sync stalled while ' + syncStep + '. Press Sync now to try again.');
+        resolve(false);
+      }, 2000);
+      syncCheckerNow(interactive, pickNew).then(resolve, () => resolve(false));
+    }).finally(() => { clearInterval(watchdog); if (syncing === run) syncing = null; });
+    syncing = run;
+    return run;
+  }
+  // Saves checker lines straight into storage from this page (no round trip through the
+  // background, which could stall). Same rules as before: checker clicks in 'ec:', minutes in 'tc:'.
+  async function importCheckerHere(lines) {
+    const byId = new Map(), minDay = {};
+    for (const o of lines) {
+      if (o && o.type === 'event' && o.ev && o.ev.t && o.ev.id) {
+        const prev = byId.get(o.ev.id);
+        if (!prev || !o.ev.fb || prev.fb) byId.set(o.ev.id, Object.assign({}, o.ev, { src: 'checker' }));
+      } else if (o && o.type === 'minute' && o.h && o.m) {
+        const k = AT.dayKey(o.m * 60000); (minDay[k] = minDay[k] || []).push(o);
+      }
+    }
+    const evDay = {};
+    for (const e of byId.values()) { const k = AT.dayKey(e.t); (evDay[k] = evDay[k] || []).push(e); }
+    const eKeys = Object.keys(evDay), mKeys = Object.keys(minDay);
+    if (!eKeys.length && !mKeys.length) return;
+    const cur = await chrome.storage.local.get(eKeys.map(k => 'ec:' + k).concat(mKeys.map(k => 'tc:' + k)));
+    const out = {};
+    for (const k of eKeys) {
+      const map = new Map((cur['ec:' + k] || []).map(e => [e.id, e]));
+      for (const e of evDay[k]) { const old = map.get(e.id); if (!old || !e.fb || old.fb) map.set(e.id, e); }
+      out['ec:' + k] = Array.from(map.values()).sort((a, b) => a.t - b.t);
+    }
+    for (const k of mKeys) {
+      const obj = cur['tc:' + k] || {};
+      for (const x of minDay[k]) { const key = x.h + '|' + x.m; if (!obj[key]) obj[key] = x.p || '/'; }
+      out['tc:' + k] = obj;
+    }
+    await chrome.storage.local.set(out);
+    const { dayIndex = [] } = await chrome.storage.local.get('dayIndex');   // read again right before writing
+    const idx = new Set(dayIndex); eKeys.concat(mKeys).forEach(k => idx.add(k));
+    await chrome.storage.local.set({ dayIndex: Array.from(idx).sort() });
+  }
+  // The checker's activity file is read straight from your Mac. This needs "Allow access to file
+  // URLs" switched on for Action Tracker (chrome://extensions > Details). No file picker, no
+  // permission prompt, nothing saved in the browser that can get stuck.
+  const CHECKER_FILE = 'file:///Users/justinmartinez/Documents/action-tracker-data/checker-activity.jsonl';
+  const checkerPath = () => (settings && settings.checkerFile) || CHECKER_FILE;
+  async function syncCheckerNow(interactive) {
+    const show = interactive;
     try {
-      let handle = pickNew ? null : await kvGet('checkerFile');
-      if (!handle) {
-        if (!interactive) return false;
-        [handle] = await window.showOpenFilePicker({ id: 'checker', startIn: 'documents', types: [{ description: 'Checker activity', accept: { 'text/plain': ['.jsonl', '.txt', '.json'] } }] });
-        await kvSet('checkerFile', handle);
+      beat('checking file access', show && 'Syncing checker: opening the file…');
+      const allowed = await new Promise(r => { try { chrome.extension.isAllowedFileSchemeAccess(r); } catch (e) { r(false); } });
+      if (!allowed) { checkerStatus('Turn on "Allow access to file URLs" for Action Tracker: chrome://extensions > Action Tracker > Details. Then press Sync now.'); return false; }
+      beat('reading the checker file', show && 'Syncing checker: reading the file…');
+      let text;
+      try {
+        const res = await Promise.race([fetch(checkerPath(), { cache: 'no-store' }), new Promise((_, rej) => setTimeout(() => rej(new Error('reading the file took over 20 seconds')), 20000))]);
+        text = await res.text();
+      } catch (e) {
+        checkerStatus('Couldn\'t read ' + checkerPath().replace('file://', '') + ' (' + (e.message || e) + '). Has the checker run on this Mac yet?');
+        return false;
       }
-      let perm = await handle.queryPermission({ mode: 'read' });
-      if (perm !== 'granted') {
-        if (!interactive) { checkerStatus('Click Sync now to let the dashboard read the checker file.'); return false; }
-        perm = await handle.requestPermission({ mode: 'read' });
-        if (perm !== 'granted') { checkerStatus('Chrome did not allow reading the file.'); return false; }
-      }
-      const text = await (await handle.getFile()).text();
-      const lines = [];
-      const ids = new Set(), mins = new Set();
-      for (const line of text.split('\n')) {
+      const prev = (await chrome.storage.local.get('checkerSync')).checkerSync || {};
+      const resume = prev.path === checkerPath() && prev.chars > 0 && prev.chars <= text.length;
+      const start = resume ? prev.chars : 0;
+      let chunk = text.slice(start);
+      const lastNl = chunk.lastIndexOf('\n');
+      chunk = lastNl >= 0 ? chunk.slice(0, lastNl + 1) : '';     // a half written last line waits for next time
+      const endAll = start + chunk.length;
+      // each line with where it ends, so progress can be saved as it goes
+      const rows = [];
+      let pos = start;
+      for (const line of chunk.split('\n')) {
+        pos += line.length + 1;
         if (!line.trim()) continue;
-        try {
-          const o = JSON.parse(line); lines.push(o);
-          if (o.type === 'event' && o.ev) ids.add(o.ev.id);
-          else if (o.type === 'minute') mins.add(o.m); // one minute counts once, whatever page logged it
-        } catch (e) { /* partial line */ }
+        try { rows.push({ o: JSON.parse(line), end: pos }); } catch (e) { /* partial line */ }
       }
-      const events = ids.size, minutes = mins.size;
-      const r = await chrome.runtime.sendMessage({ type: 'importChecker', lines });
-      if (r && r.error) throw new Error(r.error);
-      await chrome.storage.local.set({ checkerSync: { t: Date.now(), events, minutes, file: handle.name } });
+      // First sync with this version: everything up to the last sync was imported already,
+      // so only newer lines are saved (10 minutes of overlap; repeats are skipped).
+      const since = !resume && prev.t ? prev.t - 10 * 60000 : 0;
+      const timeOf = o => (o.type === 'event' && o.ev ? o.ev.t : o.type === 'minute' ? o.m * 60000 : 0) || 0;
+      let events = resume ? prev.events || 0 : 0, minutes = resume ? prev.minutes || 0 : 0;
+      const minSeen = new Set();                                  // a minute counts once, however many windows logged it
+      const count = o => { if (o.type === 'event' && o.ev && !o.ev.fb) events++; else if (o.type === 'minute' && !minSeen.has(o.m)) { minSeen.add(o.m); minutes++; } };
+      let first = 0;
+      if (since) { first = rows.findIndex(r => timeOf(r.o) >= since); if (first < 0) first = rows.length; }
+      rows.slice(0, first).forEach(r => count(r.o));
+      const STEP = 1500;
+      for (let i = first; i < rows.length; i += STEP) {
+        const part = rows.slice(i, i + STEP);
+        const pct = Math.round(((i - first) / Math.max(1, rows.length - first)) * 100);
+        beat('saving checker activity (' + pct + '%)', show && 'Syncing checker: saving ' + pct + '%…');
+        const lines = part.map(r => r.o);
+        lines.forEach(count);
+        const keep = since ? lines.filter(o => timeOf(o) >= since) : lines;
+        if (!keep.length) continue;
+        await importCheckerHere(keep);
+        await chrome.storage.local.set({ checkerSync: { t: since ? prev.t : Date.now(), events, minutes, path: checkerPath(), chars: part[part.length - 1].end } });
+      }
+      await chrome.storage.local.set({ checkerSync: { t: Date.now(), events, minutes, path: checkerPath(), chars: endAll } });
+      beat('done', false);
       await showCheckerStatus();
+      if (interactive) { const top = $('syncCheckerTop'); top.textContent = 'Synced ✓'; clearTimeout(checkerStatus.t); checkerStatus.t = setTimeout(() => { top.textContent = 'Sync checker'; }, 2000); }
       return true;
     } catch (err) {
-      if (err && err.name === 'AbortError') return false; // closed the file picker
-      if (err && err.name === 'NotFoundError') { checkerStatus('The checker file moved or was deleted. Click Connect checker file.'); return false; }
-      checkerStatus('Sync failed: ' + (err.message || err));
+      checkerStatus('Sync failed while ' + syncStep + ': ' + (err.message || err));
       return false;
     }
   }
-  $('connectChecker').addEventListener('click', () => syncChecker(true, true));
+  $('connectChecker').addEventListener('click', () => syncChecker(true));
   $('syncChecker').addEventListener('click', () => syncChecker(true));
-  $('syncCheckerTop').addEventListener('click', async () => { if (await syncChecker(true)) load(); else if (!(await kvGet('checkerFile'))) setTab('settings'); });
+  $('syncCheckerTop').addEventListener('click', async () => { if (await syncChecker(true)) load(); else setTab('settings'); });
   document.querySelectorAll('#source button').forEach(b => b.addEventListener('click', async () => {
     document.querySelectorAll('#source button').forEach(x => x.classList.toggle('sel', x === b));
     source = b.dataset.src;
     $('syncCheckerTop').hidden = source === 'you';
-    if (source !== 'you') await syncChecker(false);
-    load();
+    load();                                                   // show what's saved right away
+    if (source !== 'you') syncChecker(false).then(ok => { if (ok && source !== 'you') load(); }); // then add anything new
   }));
   // quietly pick up new checker activity when the dashboard opens or regains focus
   window.addEventListener('focus', () => { syncChecker(false).then(ok => { if (ok && source !== 'you') load(); }); });
@@ -806,9 +895,14 @@
     const b = $('refreshBtn');
     if (b.disabled) return;
     b.disabled = true; b.classList.add('spinning');
+    const cap = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]); // never wait forever on one step
     try {
-      if (await kvGet('checkerFile').catch(() => null)) await syncChecker(true); // only if the checker file is connected
-      await load();
+      // Checker file first, while the click still counts: Chrome only shows its file permission
+      // prompt right after a click. Then redraw (load saves any waiting clicks before it reads).
+      await cap(syncChecker(true).catch(() => false), 30000);
+      await cap(load(), 15000);
+    } catch (e) {
+      console.warn('Action Tracker refresh failed', e);
     } finally {
       b.disabled = false; b.classList.remove('spinning');
     }
